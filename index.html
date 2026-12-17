@@ -776,6 +776,51 @@ function mvCard(){const [f,t]=mvRange(),list=mvList(),sel=S.mvG==null?'all':S.mv
     ${list.length?`<div class="paperwrap"><div class="rep paper">${mvDoc(list[0].d,list[0].i,list[0].no)}</div></div>${list.length>1?`<p class="hint" style="margin-top:6px">Показано першу вимогу з ${list.length}. Усі вимоги — у завантаженому файлі.</p>`:''}`:'<p class="hint">За вибраний період немає днів зі стравами та дітьми.</p>'}
   </div>`;
 }
+/* ---------- накопичувальна відомість витрачання продуктів ---------- */
+function vedSel(){const v=S.vedG;return v==null||v==='all'||+v>=G.length?'all':+v}
+function vedData(sel){const m=month(),C=costing(),gs=sel==='all'?G.map((g,i)=>i):[+sel];
+  const days=[...m.days].filter(d=>d.dishes.length).sort((a,b)=>a.date.localeCompare(b.date));
+  const kids=days.map(d=>{const k=K(d);return gs.reduce((a,i)=>a+num(k[i]),0)});
+  const U=days.map(d=>dayUse(d));
+  const daySum=days.map((d,j)=>{const ug=C.unitG[d.id]||{};let s=0;Object.entries(U[j]).forEach(([p,a])=>gs.forEach(i=>{const pr=ug[p]&&ug[p][i]!==undefined?ug[p][i]:priceOf(p);s+=(a[i]||0)*pr}));return s});
+  const ps=allProducts().filter(p=>U.some(u=>u[p]&&gs.some(i=>u[p][i]>1e-12)));
+  const rows=ps.map(p=>{const q=U.map(u=>u[p]?gs.reduce((a,i)=>a+u[p][i],0):0),tot=q.reduce((a,b)=>a+b,0),r=C.prod[p]||{};
+    const sum=gs.reduce((a,i)=>a+((r.usedSg||[])[i]||0),0);return {p,q,tot,sum,pr:tot?sum/tot:priceOf(p)}});
+  return {days,kids,daySum,rows,total:rows.reduce((a,r)=>a+r.sum,0),label:sel==='all'?'усі групи':G[+sel].c}}
+function vedDoc(sel){const v=vedData(sel),[y,mm]=S.cur.split('-'),e=esc,M=S.meta;
+  const fq=x=>x>1e-12?x.toLocaleString('uk-UA',{minimumFractionDigits:3,maximumFractionDigits:3}):'';
+  return `<style>.rep table.ved th,.rep table.ved td{font-size:9px;padding:2px 3px}.rep table.ved th.kd{font-weight:400;text-align:center}.rep table.ved td.l{white-space:nowrap}</style>
+  <div class="top"><div>${e(M.school||'')}</div><div></div></div>
+  <h1 style="font-size:15px;margin-top:6px">Відомість з витрачання продуктів харчування</h1><p class="subt">за ${MONTHS_GEN[+mm-1]} ${y} року · ${e(v.label)}</p>
+  ${v.rows.length?`<table class="ved"><thead><tr><th rowspan="2">№</th><th rowspan="2">Найменування продуктів</th><th rowspan="2">Од.</th><th rowspan="2">Ціна, грн</th>${v.days.map(d=>`<th>${d.date.slice(8)}.${d.date.slice(5,7)}</th>`).join('')}<th rowspan="2">Всього</th><th rowspan="2">Сума, грн</th></tr>
+  <tr>${v.kids.map(k=>`<th class="kd">${k}</th>`).join('')}</tr></thead><tbody>
+  ${v.rows.map((r,i)=>`<tr><td>${i+1}</td><td class="l">${e(r.p)}</td><td>${su(r.p)}</td><td>${fmt(r.pr)}</td>${r.q.map(x=>`<td>${fq(x)}</td>`).join('')}<td><b>${fq(r.tot)}</b></td><td>${fmt(r.sum)}</td></tr>`).join('')}
+  <tr class="t"><td></td><td class="l">Разом, грн</td><td></td><td></td>${v.daySum.map(s=>`<td>${fmt(s)}</td>`).join('')}<td></td><td>${fmt(v.total)}</td></tr></tbody></table>
+  <p style="font-size:11px;margin-top:4px">Днів харчування: ${v.days.length}; дітоднів: ${v.kids.reduce((a,b)=>a+b,0)}. Під датою — кількість дітей, у клітинках — витрачена кількість продукту.</p>`:'<p>За цей місяць немає витрати продуктів для вибраної групи.</p>'}
+  <div class="signs" style="margin-top:16px"><div class="sg">${SIGNERS.filter(([k])=>!(M.repHide||{})[k]).map(([k,l])=>`<div>${l} <span class="line"></span> ${M[k]?e(M[k]):'<span class="line"></span>'}</div>`).join('')}</div></div>
+  ${window.OH_LIC?`<p style="font-size:9px;color:#777;margin-top:10px">Облік харчування · Ліцензія № ${window.OH_LIC}</p>`:''}`}
+function vedFile(sel){const [y,mm]=S.cur.split('-');
+  return `<!doctype html><html lang="uk"><head><meta charset="utf-8"><title>Відомість з витрачання продуктів ${MONTHS_GEN[+mm-1]} ${y}</title>
+<style>@page{size:A4 landscape;margin:8mm}body{margin:0;background:#fff}.rep{padding:6px}${REP_CSS}</style></head><body><div class="rep">${vedDoc(sel)}</div></body></html>`}
+function vedXlsx(){
+  if(!window.XLSX){toast('Бібліотека Excel не завантажилась. Оновіть сторінку й спробуйте ще раз');return}
+  const wb=XLSX.utils.book_new(),[y,mm]=S.cur.split('-');
+  ['all',...G.map((g,i)=>i)].forEach(sel=>{const v=vedData(sel);
+    const rows=[[`Відомість з витрачання продуктів харчування за ${MONTHS_GEN[+mm-1]} ${y} року — ${v.label}`],
+      ['№','Найменування продуктів','Од.','Ціна, грн',...v.days.map(d=>dmy(d.date).slice(0,5)),'Всього','Сума, грн'],
+      ['','Кількість дітей','','',...v.kids,'','']];
+    v.rows.forEach((r,i)=>rows.push([i+1,r.p,su(r.p),+r.pr.toFixed(2),...r.q.map(x=>x>1e-12?+x.toFixed(3):''),+r.tot.toFixed(3),+r.sum.toFixed(2)]));
+    rows.push(['','Разом, грн','','',...v.daySum.map(s=>+s.toFixed(2)),'',+v.total.toFixed(2)]);
+    const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:4},{wch:24},{wch:5},{wch:9},...v.days.map(()=>({wch:7})),{wch:9},{wch:11}];
+    XLSX.utils.book_append_sheet(wb,ws,(sel==='all'?'Усі групи':G[sel].c).replace(/[\\/?*\[\]:]/g,'').slice(0,31))});
+  const arr=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+  saveFile(`Відомість витрачання ${MONTHS_GEN[+mm-1]} ${y}.xlsx`,new Blob([arr],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}
+function vedCard(){const sel=vedSel();
+  return `<div class="card"><div class="row between"><h2 style="margin:0">Відомість з витрачання продуктів (накопичувальна)</h2><div class="row"><button class="btn pri" data-act="vedFile">Завантажити для друку</button><button class="btn" data-act="vedXlsx">Завантажити Excel</button></div></div>
+    <p class="hint">Продукти в рядках, дні харчування в стовпцях (під датою — кількість дітей), у клітинках — скільки продукту витрачено за день; праворуч — усього за місяць і сума. Друкується на альбомному аркуші. В Excel — окремий аркуш для кожної групи та для всіх груп разом.</p>
+    <div class="fields" style="margin:10px 0"><label>Група класів<select data-f="vedG"><option value="all" ${sel==='all'?'selected':''}>Усі групи разом</option>${G.map((g,k)=>`<option value="${k}" ${sel===k?'selected':''}>${g.c}</option>`).join('')}</select></label></div>
+    <div class="paperwrap"><div class="rep paper" style="width:auto;min-width:900px">${vedDoc(sel)}</div></div>
+  </div>`}
 function actCard(){
   const [f,t]=actRange();if(S.actG==null||S.actG>=G.length)S.actG=0;const i=S.actG,c=actCfg(i);
   return `<div class="card"><div class="row between"><h2 style="margin:0">Акти на списання продуктів</h2><button class="btn pri" data-act="actFile">Завантажити акт (${G[i].c})</button></div>
@@ -830,6 +875,7 @@ function rSummary(){
         <label class="chk"><input type="checkbox" data-f="repShow" data-k="${k}" ${off?'':'checked'}> Показувати у звіті</label></div>`}).join('')}</div>
     <div class="paperwrap"><div class="rep paper">${reportDoc()}</div></div>
   </div>
+  ${vedCard()}
   ${mvCard()}
   ${actCard()}
   <div class="card"><h2>Резервна копія</h2><p class="hint">Збережіть файл з усіма даними (меню, всі місяці), щоб перенести на інший пристрій або відновити.</p>
@@ -1039,6 +1085,8 @@ $main.addEventListener('click',async e=>{
   if(a==='rmDish'){const d=dayOf(b.dataset.day);d.dishes=d.dishes.filter(x=>x!==b.dataset.d);touch(mk);return render()}
   if(a==='addDishDef'){S.meta.dishes.push({id:uid(),name:'',items:[{p:'',g:[0,0,0]}]});touch('meta');render();const ins=$main.querySelectorAll('.dname');ins[ins.length-1]?.focus();return}
   if(a==='rmDishDef'){S.meta.dishes=S.meta.dishes.filter(d=>d.id!==b.dataset.d);touch('meta');return render()}
+  if(a==='vedFile'){const sel=vedSel(),[y,mm]=S.cur.split('-');return saveFile(`Відомість витрачання ${MONTHS_GEN[+mm-1]} ${y} ${sel==='all'?'усі групи':G[sel].c}.html`,new Blob([vedFile(sel)],{type:'text/html'}))}
+  if(a==='vedXlsx')return vedXlsx();
   if(a==='mvFile'||a==='mvDay'){const list=a==='mvDay'?(()=>{const d=dayOf(b.dataset.day);let no=0;return G.map((g,i)=>({d,i,no:++no})).filter(x=>num(K(d)[x.i])>0)})():mvList();if(!list.length)return toast('Немає даних для меню-вимоги');
     const [f,t]=mvRange();const nm=a==='mvDay'?`Меню-вимога ${dmy(list[0].d.date)}.html`:`Меню-вимоги ${dmy(f)}-${dmy(t)}.html`;
     if(a==='mvDay'){const [f0,t0]=[S.mvFrom,S.mvTo];S.mvFrom=S.mvTo=list[0].d.date;const html=mvFile(list);S.mvFrom=f0;S.mvTo=t0;return saveFile(nm,new Blob([html],{type:'text/html'}))}
@@ -1135,6 +1183,7 @@ $main.addEventListener('change',async e=>{
   else if(f==='costNorm'){const a=S.meta.costNorm||(S.meta.costNorm=[0,0,0]);a[+el.dataset.i]=Math.max(0,num(el.value));touch('meta')}
   else if(f==='cook'){S.meta.cook=el.value.trim();touch('meta')}
   else if(f==='dayName'){dayOf(el.dataset.day).name=el.value.trim();touch(mk)}
+  else if(f==='vedG'){S.vedG=el.value==='all'?'all':+el.value}
   else if(f==='mvFrom'){S.mvFrom=el.value}else if(f==='mvTo'){S.mvTo=el.value}else if(f==='mvG'){S.mvG=el.value}else if(f==='mvNo'){S.mvNo=Math.max(1,Math.round(num(el.value))||1)}
   else if(f==='gb'){const b=[...bounds()],i=+el.dataset.i,v=+el.value;b[i]=v;if(b[1]<=b[0])b[1]=Math.min(maxCls(),b[0]+1);if(b[0]>=b[1])b[0]=b[1]-1;S.meta.groupB=b;touch('meta');updG();toast(`Групи: ${G.map(g=>g.c).join(' · ')}`)}
   else if(f==='repShow'){const h=S.meta.repHide||(S.meta.repHide={});h[el.dataset.k]=!el.checked;touch('meta')}
